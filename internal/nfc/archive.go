@@ -21,6 +21,12 @@ type ArchiveEntry struct {
 
 // AppDataDir returns the cross-platform per-user NFCGear configuration & archive directory.
 func AppDataDir() (string, error) {
+	if custom := strings.TrimSpace(os.Getenv("NFCGEAR_DATA_DIR")); custom != "" {
+		if err := os.MkdirAll(custom, 0o755); err != nil {
+			return "", err
+		}
+		return custom, nil
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err

@@ -20,6 +20,18 @@ var dumpFileFilters = []mygo.FileFilter{
 	{Name: "文本转储 (MCT/EML)", Extensions: []string{"mct", "eml", "txt"}},
 }
 
+// ActionToggleWatch starts or stops resident continuous card detection mode.
+func (a *App) ActionToggleWatch() {
+	a.taskMu.Lock()
+	watching := a.watchingEnabled
+	a.taskMu.Unlock()
+	if watching {
+		a.StopWatch("已停止连续检测读卡模式")
+		return
+	}
+	a.StartWatch()
+}
+
 // ActionScanCard connects to the reader, identifies the tag, and probes development card capabilities.
 func (a *App) ActionScanCard() {
 	a.RunHardwareTask("连接并识卡", func(r *nfc.Reader, progress func(pct float64, msg string)) error {
@@ -28,20 +40,11 @@ func (a *App) ActionScanCard() {
 		if err != nil {
 			a.postUI(func() {
 				a.HasCard.Set(false)
+				a.CardInField.Set(false)
 			})
 			return err
 		}
-		a.postUI(func() {
-			a.CurrentCard.Set(card)
-			a.HasCard.Set(true)
-			// Auto-highlight recommended Sector 0 mode when detected
-			for idx, m := range s0Modes {
-				if string(m.Mode) == card.Magic.RecommendedMode {
-					a.S0ModeIndex.Set(idx)
-					break
-				}
-			}
-		})
+		a.applyDetectedCard(card)
 		a.appendLog(fmt.Sprintf("识卡成功：UID=%s · %s · %s", card.UID, card.Family, card.Magic.Summary))
 		return nil
 	})

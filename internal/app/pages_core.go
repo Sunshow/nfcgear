@@ -24,6 +24,9 @@ func (a *App) pageOverview() {
 							if a.HasCard.Get() {
 								return string(a.CurrentCard.Get().Family)
 							}
+							if a.Watching.Get() {
+								return "连续寻卡中 · 请放入卡片"
+							}
 							return "等待识别 IC / NFC 卡片"
 						}).Style(s.FontSize(18), s.FontWeight(s.Bold))
 
@@ -32,27 +35,91 @@ func (a *App) pageOverview() {
 						}, func() {
 							statusPill("读卡器待连接", s.Palette.Surface, s.Palette.TextMuted)
 						})
+
+						ui.Show(func() bool { return a.Watching.Get() }, func() {
+							ui.Dynamic(func() {
+								paused := a.WatchPaused.Get()
+								inField := a.CardInField.Get()
+								if paused {
+									statusPill("连续检测已自动让位", colWarnBg, colWarnFg)
+								} else if inField {
+									statusPill("连续检测 · 卡片在场", colBCCOkBg, colBCCOkFg)
+								} else {
+									statusPill("连续检测 · 等待放卡", colUIDBg, colUIDFg)
+								}
+							})
+						})
 					})
 					ui.Text(func() string {
 						if a.HasCard.Get() {
 							return a.CurrentCard.Get().Description
 						}
-						return "将卡片置于 PCR532 / PN532 读卡器 13.56MHz 感应区，点击右上角「连接并识卡 (⌘R)」即可自动唤醒设备并检测 0 扇区特性。"
+						return "将卡片置于 PCR532 / PN532 读卡器 13.56MHz 感应区，可开启「连续检测 (⇧⌘R)」放卡即识，或点击「单次识卡 (⌘R)」。"
 					}).Style(mutedTextStyle)
 				})
 
-				ui.PrimaryButton("立即识卡 (⌘R)").Key("hero-scan-btn").OnClick(func() {
-					a.ActionScanCard()
+				ui.Row().Style(rowWrap).Children(func() {
+					ui.Show(func() bool { return a.Watching.Get() }, func() {
+						ui.Button("停止连续检测 (⇧⌘R)").
+							Key("hero-stop-watch-btn").
+							Style(dangerBtnStyle).
+							OnClick(func() { a.ActionToggleWatch() })
+					}, func() {
+						ui.Button("开启连续检测 (⇧⌘R)").
+							Key("hero-watch-btn").
+							OnClick(func() { a.ActionToggleWatch() })
+					})
+
+					ui.PrimaryButton("单次识卡 (⌘R)").Key("hero-scan-btn").OnClick(func() {
+						a.ActionScanCard()
+					})
 				})
+			})
+
+			// Continuous Watch Mode Configuration Bar
+			ui.Row().Style(subtleBoxStyle, s.Padding(9, 14), rowWrap).Children(func() {
+				ui.Icon(iconRefresh).Style(s.TextColor(s.Palette.Accent))
+				ui.Checkbox(a.WatchAutoRead, "放卡自动读取整卡数据 / NDEF 并自动归档").
+					Key("hero-watch-autoread").
+					Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+				ui.Text(func() string {
+					if a.WatchAutoRead.Get() {
+						return "（识别新卡后自动读 M1 全扇区并备份，或读 NTAG 全页与 NDEF）"
+					}
+					return "（默认快速识卡：毫秒级识别 UID / SAK / ATQA 与 0 扇区类型）"
+				}).Style(tinyMutedStyle, s.Grow(1))
+
+				ui.Text(func() string {
+					if a.Watching.Get() {
+						return fmt.Sprintf("本次已识别 %d 张 · 点击写卡自动让位", a.WatchCount.Get())
+					}
+					return "支持同卡防抖 · 写卡智能让位"
+				}).Style(s.Dynamic(func() s.Attr {
+					if a.Watching.Get() {
+						return s.Of(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(colUIDFg))
+					}
+					return tinyMutedStyle
+				}))
 			})
 
 			ui.Show(func() bool { return a.HasCard.Get() }, func() {
 				ui.Divider()
 				ui.Dynamic(func() {
 					card := a.CurrentCard.Get()
+					watching := a.Watching.Get()
+					inField := a.CardInField.Get()
 					ui.Row().Style(s.Gap(12), s.Wrap(true), s.Align(s.Center)).Children(func() {
 						ui.Column().Style(subtleBoxStyle, s.Padding(10, 14), s.Gap(2)).Children(func() {
-							ui.Text("卡片 UID").Style(tinyMutedStyle)
+							ui.Row().Style(rowCenter).Children(func() {
+								ui.Text("卡片 UID").Style(tinyMutedStyle)
+								if watching {
+									if inField {
+										statusPill("在场", colBCCOkBg, colBCCOkFg)
+									} else {
+										statusPill("已移开", colWarnBg, colWarnFg)
+									}
+								}
+							})
 							ui.Row().Style(rowCenter).Children(func() {
 								ui.Text(card.UID).Style(s.Font("monospace"), s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(colUIDFg)).Selectable()
 								ui.Button("复制").Style(s.Padding(2, 8), s.FontSize(11.5)).OnClick(func() {

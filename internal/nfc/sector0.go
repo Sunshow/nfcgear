@@ -189,17 +189,29 @@ func (r *Reader) ScanAndProbe() (CardInfo, error) {
 	if err != nil {
 		return CardInfo{}, err
 	}
+	return r.ProbeSelectedCard(card)
+}
+
+// ProbeSelectedCard runs non-destructive magic/NTAG capability checks on an already-selected card.
+// If the card leaves the RF field mid-probe (ErrNoCard) or cancellation is requested, that error is returned.
+func (r *Reader) ProbeSelectedCard(card CardInfo) (CardInfo, error) {
 	caps := MagicCapabilities{
 		RecommendedMode: string(MagicAuto),
 	}
 
 	gen1a, err := r.ProbeGen1a()
+	if errors.Is(err, ErrCanceled) || errors.Is(err, ErrNoCard) {
+		return CardInfo{}, err
+	}
 	if err == nil && gen1a {
 		caps.Gen1aDirect = true
 	}
 
 	if card.IsNTAG() {
 		ntag20, nerr := r.ProbeMagicNTAG20()
+		if errors.Is(nerr, ErrCanceled) || errors.Is(nerr, ErrNoCard) {
+			return CardInfo{}, nerr
+		}
 		if nerr == nil && ntag20 {
 			caps.NTAGDirect20 = true
 		}
@@ -207,6 +219,8 @@ func (r *Reader) ScanAndProbe() (CardInfo, error) {
 			card.NTAGType = verType
 			card.NTAGUserPages = userPages
 			card.NTAGTotalPages = totalPages
+		} else if errors.Is(verr, ErrCanceled) {
+			return CardInfo{}, verr
 		}
 	}
 

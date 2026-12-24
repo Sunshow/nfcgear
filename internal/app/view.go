@@ -94,6 +94,7 @@ func (a *App) View() {
 
 	// Global keyboard shortcuts
 	ui.Shortcut(ui.Cmd, ui.KeyR, func() { a.ActionScanCard() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, func() { a.ActionToggleWatch() })
 	ui.Shortcut(ui.Cmd, ui.KeyO, func() { a.ActionImportDump() })
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() { a.ActionExportDump(".json") })
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() { a.Palette.Open.Set(true) })
@@ -193,7 +194,13 @@ func (a *App) renderSidebar(vibrant ui.Reader[bool]) {
 				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 					ui.Box().Style(s.Dynamic(func() s.Attr {
 						col := s.Palette.TextMuted
-						if a.HasCard.Get() {
+						if a.Watching.Get() {
+							if a.CardInField.Get() {
+								col = s.Palette.Success
+							} else {
+								col = s.Palette.Accent
+							}
+						} else if a.HasCard.Get() {
 							col = s.Palette.Success
 						}
 						return s.Of(s.Width(8), s.Height(8), s.Radius(4), s.Background(col), s.NoShrink(true))
@@ -202,15 +209,34 @@ func (a *App) renderSidebar(vibrant ui.Reader[bool]) {
 						if a.HasCard.Get() {
 							return "当前卡片 · " + a.CurrentCard.Get().UID
 						}
+						if a.Watching.Get() {
+							return "连续寻卡中…"
+						}
 						return "尚未识别卡片"
 					}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true))
 				})
 				ui.Text(func() string {
-					if a.HasCard.Get() {
-						c := a.CurrentCard.Get()
-						return fmt.Sprintf("SAK %s · ATQA %s", c.SAK, c.ATQA)
+					watching := a.Watching.Get()
+					paused := a.WatchPaused.Get()
+					inField := a.CardInField.Get()
+					hasCard := a.HasCard.Get()
+					card := a.CurrentCard.Get()
+					if watching {
+						if paused {
+							return "已自动让位 (执行读写任务中)"
+						}
+						if inField && hasCard {
+							return fmt.Sprintf("在场 · SAK %s · ATQA %s", card.SAK, card.ATQA)
+						}
+						if hasCard {
+							return "卡片已移开 · 等待下一张卡"
+						}
+						return "请将卡片放入感应区 (⇧⌘R 停止)"
 					}
-					return "按 ⌘R 或点击右上角识卡"
+					if hasCard {
+						return fmt.Sprintf("SAK %s · ATQA %s", card.SAK, card.ATQA)
+					}
+					return "⌘R 单次识卡 · ⇧⌘R 连续检测"
 				}).Style(tinyMutedStyle, s.SingleLine(true))
 			})
 		})
@@ -232,15 +258,17 @@ func (a *App) renderTopBar(bar ui.Reader[ui.TitleBar]) {
 
 		ui.Spacer()
 
-		// Serial Port Selector + Baud + Refresh + Scan/Stop
+		// Serial Port Selector + Baud + Refresh + Continuous Watch + Scan/Stop
 		ui.SelectNamed(a.SelectedPort, a.PortOptions, a.PortDisplayName).
 			Label("串口设备").
 			Key("port-select").
-			Style(s.Width(250))
+			Style(s.Width(215)).
+			OnChange(func() { a.RestartWatchIfActive() })
 
 		ui.Select(a.BaudRate, []string{"115200", "230400", "57600", "38400", "19200", "9600"}).
 			Label("波特率").
-			Style(s.Width(92))
+			Style(s.Width(88)).
+			OnChange(func() { a.RestartWatchIfActive() })
 
 		ui.Button("刷新").
 			Key("btn-refresh-ports").
@@ -251,9 +279,24 @@ func (a *App) renderTopBar(bar ui.Reader[ui.TitleBar]) {
 			})
 
 		ui.Show(func() bool { return !a.Busy.Get() }, func() {
+			ui.Show(func() bool { return a.Watching.Get() }, func() {
+				ui.Button(func() string {
+					return fmt.Sprintf("● 连续中 (%d)", a.WatchCount.Get())
+				}).
+					Key("btn-stop-watch").
+					Style(watchActiveBtnStyle).
+					Tooltip("正在驻留连续寻卡（点击写卡自动让位），点击停止 (⇧⌘R)").
+					OnClick(func() { a.ActionToggleWatch() })
+			}, func() {
+				ui.Button("连续检测").
+					Key("btn-start-watch").
+					Tooltip("开启驻留连续检测读卡：放卡即识、写卡自动让位 (⇧⌘R)").
+					OnClick(func() { a.ActionToggleWatch() })
+			})
+
 			ui.PrimaryButton("连接并识卡").
 				Key("btn-scan-card").
-				Tooltip("唤醒 PN532/PCR532 并识别感应区卡片 (⌘R)").
+				Tooltip("单次唤醒 PN532/PCR532 并识别感应区卡片 (⌘R)").
 				OnClick(func() { a.ActionScanCard() })
 		}, func() {
 			ui.Button("停止任务").
@@ -277,7 +320,7 @@ func (a *App) renderBottomDrawer() {
 		})
 		ui.Divider()
 		ui.Row().Style(s.Padding(7, 16), s.Gap(10), s.Align(s.Center)).Children(func() {
-			ui.Show(func() bool { return a.Busy.Get() }, func() {
+			ui.Show(func() bool { return a.Busy.Get() || (a.Watching.Get() && !a.WatchPaused.Get()) }, func() {
 				ui.Spinner().Style(s.Width(14), s.Height(14))
 			}, func() {
 				ui.Icon(iconLog).Style(s.TextColor(s.Palette.TextMuted))
@@ -285,6 +328,10 @@ func (a *App) renderBottomDrawer() {
 
 			ui.Text(a.StatusLine).
 				Style(s.FontSize(12), s.Grow(1), s.SingleLine(true))
+
+			ui.Checkbox(a.WatchAutoRead, "放卡自动读整卡/NDEF").
+				Key("chk-watch-autoread").
+				Style(s.FontSize(11.5))
 
 			ui.Checkbox(a.ShowSystemPorts, "显示系统内置端口").
 				Style(s.FontSize(11.5)).
@@ -392,7 +439,9 @@ func (a *App) renderCommandPalette() {
 		{ID: "nav:keys", Title: "前往：密钥本与检测", Detail: "管理常用 6 字节密钥并检测卡片各扇区密钥", Keywords: "key dict 密钥"},
 		{ID: "nav:ntag", Title: "前往：NTAG 与 NDEF", Detail: "NTAG213/215/216 读写、URL/Wi-Fi NDEF 与手机碰一碰模拟", Keywords: "ntag ndef wifi url emulate"},
 		{ID: "nav:tools", Title: "前往：转储对比与归档", Detail: "双文件逐块差异对比、合并部分转储与历史备份", Keywords: "diff compare merge archive 对比 归档"},
-		{ID: "act:scan", Title: "动作：立即连接并识卡 (⌘R)", Detail: "唤醒 PN532/PCR532 并探测卡片特性", Keywords: "scan connect 识卡"},
+		{ID: "act:scan", Title: "动作：立即连接并识卡 (⌘R)", Detail: "单次唤醒 PN532/PCR532 并探测卡片特性", Keywords: "scan connect 识卡"},
+		{ID: "act:watch", Title: "动作：开启 / 停止连续检测读卡模式 (⇧⌘R)", Detail: "驻留寻卡、放卡即识，执行写卡/格式化操作时自动让位并在完成后恢复", Keywords: "watch continuous auto poll 连续 自动 寻卡"},
+		{ID: "act:watch-autoread", Title: "动作：连续检测并自动读取整卡 / NDEF", Detail: "开启连续检测并勾选放卡自动读 M1 全扇区归档 / NTAG NDEF", Keywords: "watch autoread continuous read 连续读卡 自动读整卡"},
 		{ID: "act:read", Title: "动作：读取 MIFARE Classic 整卡", Detail: "使用密钥本读取全盘数据并自动本地归档", Keywords: "read dump 读卡"},
 		{ID: "act:open", Title: "动作：导入卡片转储文件 (⌘O)", Detail: "支持 JSON / MFD / BIN / DUMP / MCT / EML", Keywords: "open import 导入"},
 		{ID: "act:save", Title: "动作：导出当前转储 (⌘S)", Detail: "保存为 JSON / MFD / BIN / MCT / EML", Keywords: "save export 导出"},
@@ -413,6 +462,13 @@ func (a *App) renderCommandPalette() {
 			a.Page.Set(PageTools)
 		case "act:scan":
 			a.ActionScanCard()
+		case "act:watch":
+			a.ActionToggleWatch()
+		case "act:watch-autoread":
+			a.WatchAutoRead.Set(true)
+			if !a.Watching.Peek() {
+				a.StartWatch()
+			}
 		case "act:read":
 			a.Page.Set(PageClassic)
 			a.ActionReadClassic()

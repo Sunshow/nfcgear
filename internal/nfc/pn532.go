@@ -40,6 +40,9 @@ const (
 // ErrCanceled is returned when the user stops an in-flight hardware task.
 var ErrCanceled = errors.New("操作已停止")
 
+// ErrNoCard is returned when no ISO14443A tag responds in the 13.56 MHz RF field.
+var ErrNoCard = errors.New("未检测到卡片，请将 IC/NFC 卡平放在读卡器 13.56MHz 感应区")
+
 // Reader drives a PN532 / PCR532 reader over High Speed UART.
 type Reader struct {
 	transport serialx.Transport
@@ -383,10 +386,30 @@ func (r *Reader) SelectCard(expectedUID string) (CardInfo, error) {
 	return card, nil
 }
 
+// PollPassiveCard performs a lightweight ISO14443A passive target poll without cycling
+// the 13.56 MHz RF carrier off and on, keeping the field steady for continuous card arrival detection.
+func (r *Reader) PollPassiveCard() (CardInfo, error) {
+	if err := r.StandardFraming(); err != nil {
+		return CardInfo{}, err
+	}
+	data, err := r.Command(cmdInListPassiveTarget, []byte{0x01, 0x00}, 1500*time.Millisecond)
+	if err != nil {
+		return CardInfo{}, err
+	}
+	r.regCache = make(map[uint16]byte, 8)
+	card, targetID, err := ParsePassiveTarget(data)
+	if err != nil {
+		return CardInfo{}, err
+	}
+	r.target = targetID
+	r.card = &card
+	return card, nil
+}
+
 // ParsePassiveTarget parses the response of InListPassiveTarget (0x4A).
 func ParsePassiveTarget(data []byte) (CardInfo, byte, error) {
 	if len(data) == 0 || data[0] == 0 {
-		return CardInfo{}, 0, errors.New("未检测到卡片，请将 IC/NFC 卡平放在读卡器 13.56MHz 感应区")
+		return CardInfo{}, 0, ErrNoCard
 	}
 	if len(data) < 6 || data[0] != 1 {
 		return CardInfo{}, 0, fmt.Errorf("识卡响应格式异常: %s", FormatHexSpaced(data))

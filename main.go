@@ -23,6 +23,9 @@ func main() {
 				{Label: "连接并识卡", Accelerator: "CmdOrCtrl+R", Click: func(*mygo.MenuItem, *mygo.Window) {
 					state.ActionScanCard()
 				}},
+				{Label: "开启 / 停止连续检测", Accelerator: "CmdOrCtrl+Shift+R", Click: func(*mygo.MenuItem, *mygo.Window) {
+					state.ActionToggleWatch()
+				}},
 				mygo.Separator(),
 				{Label: "导入卡片转储…", Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) {
 					state.ActionImportDump()
@@ -78,6 +81,8 @@ func openMainWindow(state *app.App) {
 		Content:        ui.View(state.View),
 	})
 	win.OnClosed(func() {
+		state.StopActiveTask()
+		state.StopWatch("")
 		state.Win = nil
 	})
 	state.Win = win

@@ -83,6 +83,12 @@ var (
 		s.TextColor(colDangerFg),
 		s.BorderColor(colDangerFg.Alpha(0.35)),
 	)
+
+	watchActiveBtnStyle = s.Of(
+		s.Background(colBCCOkBg),
+		s.TextColor(colBCCOkFg),
+		s.BorderColor(colBCCOkFg.Alpha(0.4)),
+	)
 )
 
 func sectionCard(title, subtitle string, body func()) ui.Element {
