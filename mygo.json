@@ -1,0 +1,9 @@
+{
+  "name": "NFCGear",
+  "identifier": "com.sunshow.nfcgear",
+  "version": "0.1.0",
+  "out": "build",
+  "macos": {
+    "signingIdentity": "-"
+  }
+}

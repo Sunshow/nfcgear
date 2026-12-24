@@ -1,0 +1,43 @@
+# macOS / OS metadata
+.DS_Store
+Thumbs.db
+
+# MyGo & Go build outputs
+/build/
+/.mygo/
+/dist/
+/dist-release/
+/bin/
+mygo_windows_*.syso
+*.syso
+*.exe
+*.dmg
+*.pkg
+*.deb
+*.rpm
+*.AppImage
+
+# Test, coverage & logs
+*.cov
+*.out
+*.log
+*.sock
+
+# Card dumps & private key dictionaries (prevent accidental commit of real card data)
+*.mfd
+*.dump
+*.eml
+*.mct
+*.dic
+
+# Code signing secrets & local environment files
+.env
+.env.*
+.env.signing
+*.p12
+*.pfx
+*.cer
+*.certSigningRequest
+*.p8
+*.pem
+*.key
