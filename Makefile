@@ -1,5 +1,5 @@
 APP_NAME := NFCGear
-VERSION ?= 0.1.0
+VERSION ?= 0.1.1
 CLEAN_VERSION := $(patsubst v%,%,$(VERSION))
 CODESIGN_IDENTITY ?= -
 
