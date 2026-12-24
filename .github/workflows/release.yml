@@ -28,7 +28,8 @@ jobs:
   release-macos:
     name: Build macOS DMG (arm64 + x64)
     if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos'
-    runs-on: macos-latest
+    # 使用容量更充裕的 Intel 托管池避开 macos-latest (arm64) 排队瓶颈；纯 Go 跨架构构建 + codesign + hdiutil DMG 打包完全一致
+    runs-on: macos-15-intel
     outputs:
       version: ${{ steps.meta.outputs.version }}
 
